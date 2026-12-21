@@ -1,0 +1,25 @@
+namespace PlateRecognition.Api.Options;
+
+/// <summary>协议与运行时行为配置，对应 appsettings.json 的 Protocol 节。</summary>
+public sealed class ProtocolOptions
+{
+    public const string SectionName = "Protocol";
+
+    /// <summary>
+    /// 相机可访问的本服务根地址，如 http://192.168.1.106:5003。
+    /// 留空时使用当前设备请求的 Scheme + Host 动态生成回调地址。
+    /// </summary>
+    public string PublicBaseUrl { get; set; } = string.Empty;
+
+    /// <summary>收到离线补传记录（isoffline=1）时，是否要求相机继续推送下一条，默认 true。</summary>
+    public bool ContinueOfflinePush { get; set; } = true;
+
+    /// <summary>内存命令队列容量上限。</summary>
+    public int MaxPendingCommands { get; set; } = 5000;
+
+    /// <summary>内存事件环形缓冲区容量。</summary>
+    public int MaxStoredEvents { get; set; } = 1000;
+
+    /// <summary>日志目录，相对路径基于内容根目录。</summary>
+    public string LogDirectory { get; set; } = "logs";
+}

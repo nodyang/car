@@ -1,0 +1,15 @@
+# .NET build output
+bin/
+obj/
+publish/
+*.user
+*.suo
+.vs/
+.idea/
+*.nupkg
+
+# Runtime logs and local scratch files
+logs/
+.tmp/
+TestResults/
+*.log
