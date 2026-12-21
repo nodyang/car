@@ -22,4 +22,10 @@ public sealed class ProtocolOptions
 
     /// <summary>日志目录，相对路径基于内容根目录。</summary>
     public string LogDirectory { get; set; } = "logs";
+
+    /// <summary>
+    /// 收到设备推送到 /api/push 的 JSON 时，是否将脱敏后的完整结构和参数写入日志。
+    /// 密码类字段替换为 ***，图片 base64 替换为长度占位符。
+    /// </summary>
+    public bool LogRawJson { get; set; } = true;
 }

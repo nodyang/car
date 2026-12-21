@@ -50,8 +50,9 @@ dotnet publish .\PlateRecognition.Api\PlateRecognition.Api.csproj -c Release -o 
 | `Protocol:MaxPendingCommands` | `5000` | 内存命令队列容量；满时入队返回 409，需先取走或取消。 |
 | `Protocol:MaxStoredEvents` | `1000` | 内存事件与回执的环形缓冲上限；超出后淘汰最旧记录。 |
 | `Protocol:LogDirectory` | `logs` | 日志目录；相对路径基于内容根目录，即本项目运行时为 `PlateRecognition.Api\logs`。 |
+| `Protocol:LogRawJson` | `true` | 将设备 POST 到 `/api/push/*` 的 JSON 结构、字段名与参数值写入控制台及日志文件；密码掩码、图片 base64 用长度占位符替代。设为 `false` 只保留摘要日志。 |
 
-也可用环境变量覆盖，例如 `Protocol__PublicBaseUrl=http://192.168.1.106:5003`、`Protocol__LogDirectory=D:\logs\plate-api`。
+也可用环境变量覆盖，例如 `Protocol__PublicBaseUrl=http://192.168.1.106:5003`、`Protocol__LogDirectory=D:\logs\plate-api`、`Protocol__LogRawJson=false`。
 
 ## 3. 接口总览
 
@@ -129,7 +130,14 @@ dotnet publish .\PlateRecognition.Api\PlateRecognition.Api.csproj -c Release -o 
 - 日志通过 Serilog 输出到控制台和按日滚动文件：`logs/plate-api-YYYYMMDD.log`；单文件上限 100 MiB，超出自动滚动，保留 31 个文件，读写共享。
 - 行模板：`yyyy-MM-dd HH:mm:ss.fff zzz [级别] [SourceContext] 消息`。
 - 每个 HTTP 请求记录方法、路径、状态码、耗时；业务日志记录事件 ID、目标、车牌元数据、命令 ID/类型/目标与下发去向。
-- 不记录请求体、`pass_wd`、MQTT/OSS 凭据或图像 base64；业务日志只写设备/命令的选择字段与元数据。
+- 设备通过 JSON 推送到 `/api/push/*`（`Content-Type` 为 `application/json`、`text/json` 或 `+json`）时，在模型校验前额外输出一行原始报文：
+
+  ```text
+  2026-12-21 15:52:32.338 +08:00 [INF] [PlateRecognition.Api.Services.RawJsonLoggingMiddleware] 设备原始 JSON path=/api/push/plate remote=::1 body={"AlarmInfoPlate":{"channel":0,"deviceName":"CAM-A","ipaddr":"192.168.1.50","serialno":"SN-A001","Result":{"PlateResult":{"license":"粤B12345","plateid":"PLT-20261221-0001","isoffline":0,"imagefile":"<base64 omitted: 56 chars>","Confidence":95.5,"type":1}}}}
+  ```
+
+  日志保留实际收到的 JSON 结构、键名大小写、对象/数组层级与普通参数值，数值与字符串类型不转换；单行输出，控制台与文件同时可见。`pass_wd`、`passwd`、`password`、`pwd`（大小写不敏感，任意嵌套深度）的值替换为 `***`；`imagefile`、`imagefragmentfile`、`binimagefile` 的值替换为 `<base64 omitted: N chars>`，保留键名与长度线索。非法 JSON 输出 `<invalid JSON: 错误; totalChars=N>` 和最多 4096 字符的原文前缀。
+- 表单心跳、comet 与表单字段仍记录摘要；命令管理接口请求体、`pass_wd`、MQTT/OSS 凭据不以原文写入日志。
 - 事件副本对 `imagefile` / `imagefragmentfile` / `binimagefile`（大小写不敏感）递归删除 base64 内容，保留 `*_Len` 等元数据；抓拍图片事件同样脱敏；心跳事件不保存密码字段。设备应答仍按协议携带原始图像/命令数据。
 
 ## 5. 代码结构
@@ -144,8 +152,9 @@ dotnet publish .\PlateRecognition.Api\PlateRecognition.Api.csproj -c Release -o 
 | [DeviceCommandQueue.cs](PlateRecognition.Api/Services/DeviceCommandQueue.cs) / [CommandModels.cs](PlateRecognition.Api/Models/CommandModels.cs) | 线程安全命令队列与目标匹配、下发。 |
 | [DeviceEventStore.cs](PlateRecognition.Api/Services/DeviceEventStore.cs) / [ProtocolModels.cs](PlateRecognition.Api/Models/ProtocolModels.cs) | 设备快照、事件/回执缓冲与设备协议 DTO。 |
 | [PlateLogging.cs](PlateRecognition.Api/Services/PlateLogging.cs) / [FileLogStore.cs](PlateRecognition.Api/Services/FileLogStore.cs) | Serilog 配置及磁盘日志检索。 |
+| [RawJsonLoggingMiddleware.cs](PlateRecognition.Api/Services/RawJsonLoggingMiddleware.cs) | 捕获 `/api/push/*` 的 JSON 原文，脱敏后写入控制台与日志文件。 |
 | [ProtocolOptions.cs](PlateRecognition.Api/Options/ProtocolOptions.cs) | 运行时选项。 |
-| [tests/smoke.ps1](tests/smoke.ps1) | PowerShell 7 端到端冒烟测试，覆盖 112 项断言。 |
+| [tests/smoke.ps1](tests/smoke.ps1) | PowerShell 7 端到端冒烟测试，覆盖 119 项断言。 |
 
 协议原文提取文本保存在 [docs/protocol-raw.txt](docs/protocol-raw.txt)，字段实现以原始 PDF 为准。
 
@@ -163,4 +172,4 @@ curl.exe -s "http://localhost:5003/api/logs/tail?lines=5"
 pwsh -NoProfile -File .\tests\smoke.ps1
 ```
 
-测试覆盖全部 19 类命令的协议载荷、参数校验、在线/离线车牌应答、通道定向、三种 comet 触发、multipart 表单、全部设备推送、事件/凭据脱敏、日志落盘与检索、异常状态码；结束时输出 `PASS=112 FAIL=0`。
+测试覆盖全部 19 类命令的协议载荷、参数校验、在线/离线车牌应答、通道定向、三种 comet 触发、multipart 表单、全部设备推送、事件/凭据脱敏、原始 JSON 日志结构/参数保留与日志检索、异常状态码；结束时输出 `PASS=119 FAIL=0`。

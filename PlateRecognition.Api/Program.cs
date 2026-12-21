@@ -78,6 +78,9 @@ app.UseSerilogRequestLogging(options =>
             : Serilog.Events.LogEventLevel.Information;
 });
 
+// 设备 JSON 推送的结构与参数写入控制台和滚动日志文件；默认开启，可用 Protocol:LogRawJson 关闭。
+app.UseMiddleware<RawJsonLoggingMiddleware>();
+
 app.Use(async (context, next) =>
 {
     try

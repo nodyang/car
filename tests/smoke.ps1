@@ -221,6 +221,11 @@ Check ($detail.Status -eq 200 -and $detail.Json.data.id -eq $firstPlate.id) 'eve
 $hbEvents = @($events | Where-Object { $_.type -eq 'heartbeat' })
 Check ($hbEvents.Count -ge 5) 'heartbeat/comet events recorded' "count=$($hbEvents.Count)"
 
+# ---------- raw JSON logging: structure/values kept, binary/credentials masked ----------
+$rawSecret = 'RawJsonSecret-9472'
+$r = Call POST '/api/push/barrier-gate' ('{"DeviceName":"CAM-A","password":"' + $rawSecret + '","Result":{"gate_status":1}}')
+Check ($r.Status -eq 200) 'barrier-gate JSON with password accepted for log redaction check' $r.Text
+
 # ---------- logs: file output, API filters, secrets ----------
 Start-Sleep -Milliseconds 400
 $files = @(Get-ChildItem -Path $script:LogDir -Filter '*.log' -File -ErrorAction SilentlyContinue)
@@ -229,6 +234,16 @@ $allLog = ($files | ForEach-Object { Get-Content $_.FullName -Raw -Encoding UTF8
 Check ($allLog -match '收到车牌识别推送' -and $allLog -match 'PLT-20261221-0001') 'log file contains plate info line' ''
 Check ($allLog -match 'HTTP POST /api/push/plate' -and $allLog -match '200') 'log file contains request logging' ''
 Check ($allLog -notmatch 'Pa55-Comet-Secret-9871' -and $allLog -notmatch [regex]::Escape($imgBig) -and $allLog -notmatch 'broker-secret' -and $allLog -notmatch 'oss-secret-key') 'log file contains no password/image/secret' 'secret sentinel leaked'
+Check ($allLog -notmatch [regex]::Escape($rawSecret)) 'raw JSON log masks password fields' 'raw JSON password leaked'
+$rawPlateLine = $allLog -split "`r?`n" | Where-Object { $_ -match '设备原始 JSON path=/api/push/plate' -and $_ -match 'PLT-20261221-0001' } | Select-Object -First 1
+$rawPlate = $null
+if ($rawPlateLine -and $rawPlateLine -match ' body=(\{.*\})$') { try { $rawPlate = $Matches[1] | ConvertFrom-Json } catch {} }
+Check ($null -ne $rawPlate -and $rawPlate.AlarmInfoPlate.deviceName -eq 'CAM-A' -and $rawPlate.AlarmInfoPlate.channel -eq 0 -and $rawPlate.AlarmInfoPlate.ipaddr -eq '192.168.1.50' -and $rawPlate.AlarmInfoPlate.Result.PlateResult.license -eq '粤B12345' -and $rawPlate.AlarmInfoPlate.Result.PlateResult.plateid -eq 'PLT-20261221-0001' -and $rawPlate.AlarmInfoPlate.Result.PlateResult.Confidence -eq 95.5 -and $rawPlate.AlarmInfoPlate.Plates.Count -eq 1) 'raw JSON log keeps full plate structure and parameters' $rawPlateLine
+Check ($null -ne $rawPlate -and $rawPlate.AlarmInfoPlate.Result.PlateResult.imagefile -match '^<base64 omitted: \d+ chars>$' -and $rawPlate.AlarmInfoPlate.Result.PlateResult.imagefragmentfile -match '^<base64 omitted: \d+ chars>$' -and $rawPlate.AlarmInfoPlate.Result.PlateResult.binimagefile -match '^<base64 omitted: \d+ chars>$' -and $rawPlate.AlarmInfoPlate.Plates[0].binimagefile -match '^<base64 omitted: \d+ chars>$') 'raw JSON log keeps image keys with length placeholders' $rawPlateLine
+Check ($allLog -match '设备原始 JSON path=/api/push/gio-in' -and $allLog -match '"Source":1,"Value":1' -and $allLog -match '设备原始 JSON path=/api/push/serial-data' -and $allLog -match '"serialChannel":1,"data":"AQIDBA==","dataLen":4') 'raw JSON log covers other device push types and exact parameters' ''
+Check ($allLog -match '设备原始 JSON path=/api/push/barrier-gate' -and $allLog -match '"password":"\*\*\*"') 'raw JSON log keeps password key with masked value' ''
+$rawLogs = Call GET '/api/logs?contains=%E8%AE%BE%E5%A4%87%E5%8E%9F%E5%A7%8B%20JSON&limit=1000'
+Check ($rawLogs.Status -eq 200 -and @($rawLogs.Json.data.lines | Where-Object { $_ -match '设备原始 JSON path=/api/push/plate' -and $_ -match 'PLT-20261221-0001' }).Count -ge 1) 'raw JSON lines searchable through logs API' $rawLogs.Text.Substring(0, [Math]::Min(300, $rawLogs.Text.Length))
 $logs = Call GET '/api/logs?limit=1000'
 Check ($logs.Status -eq 200 -and $logs.Json.code -eq 0 -and @($logs.Json.data.lines).Count -gt 0) 'logs API returns entries' "status=$($logs.Status)"
 $logsText = $logs.Text
