@@ -154,6 +154,44 @@ $inner = $r.Json.Response_AlarmInfoPlate
 Check ($r.Status -eq 200 -and $r.Text -match '"plateid":987654321012345' -and $inner.plateid -eq 987654321012345L) 'offline plateid echoed as number' $r.Text
 Check ($null -ne $inner.ContinuePushOffline -and $inner.ContinuePushOffline.continue -eq 1 -and $inner.ContinuePushOffline.plateid -eq 987654321012345L -and $null -eq $inner.playserver_json_request) 'offline response carries ContinuePushOffline and skips channel 1' $r.Text
 
+# ---------- plate timestamp: datetime string, Unix seconds/ms and protocol Timeval normalize to Unix ms ----------
+$sampleWithTextTimestamp = @'
+{
+    "AlarmInfoPlate": {
+        "channel": "1",
+        "deviceName": "TEST-CAM-01",
+        "ipaddr": "172.16.16.10",
+        "result": {
+            "PlateResult": {
+                "license": "鲁B12345",
+                "colorType": 1,
+                "confidence": 90,
+                "timeStamp": "2026-12-21 09:30:00"
+            }
+        }
+    }
+}
+'@
+$r = Call POST '/api/push/plate' $sampleWithTextTimestamp
+Check ($r.Status -eq 200 -and $r.Json.Response_AlarmInfoPlate -ne $null) 'plate with datetime string timeStamp accepted' $r.Text
+$sampleEvent = @((GetData '/api/events?type=plate&device=TEST-CAM-01&limit=20').data.items) | Select-Object -First 1
+Check ($null -ne $sampleEvent -and $sampleEvent.payload.AlarmInfoPlate.result.PlateResult.timeStamp -eq 1797816600000L) 'datetime string timeStamp normalized to Unix milliseconds (+08:00)' ($sampleEvent | ConvertTo-Json -Depth 12 -Compress)
+
+$r = Call POST '/api/push/plate' '{"AlarmInfoPlate":{"channel":"1","deviceName":"TS-SECONDS","ipaddr":"172.16.16.11","result":{"PlateResult":{"license":"鲁B12346","timeStamp":1797816600}}}}'
+$secondsEvent = @((GetData '/api/events?type=plate&device=TS-SECONDS&limit=20').data.items) | Select-Object -First 1
+Check ($r.Status -eq 200 -and $null -ne $secondsEvent -and $secondsEvent.payload.AlarmInfoPlate.result.PlateResult.timeStamp -eq 1797816600000L) 'Unix seconds timeStamp normalized to milliseconds' "$($r.Text) $($secondsEvent | ConvertTo-Json -Depth 12 -Compress)"
+
+$r = Call POST '/api/push/plate' '{"AlarmInfoPlate":{"channel":"1","deviceName":"TS-MS","ipaddr":"172.16.16.12","result":{"PlateResult":{"license":"鲁B12347","timeStamp":1797816600123}}}}'
+$msEvent = @((GetData '/api/events?type=plate&device=TS-MS&limit=20').data.items) | Select-Object -First 1
+Check ($r.Status -eq 200 -and $null -ne $msEvent -and $msEvent.payload.AlarmInfoPlate.result.PlateResult.timeStamp -eq 1797816600123L) 'Unix milliseconds timeStamp kept as milliseconds' "$($r.Text) $($msEvent | ConvertTo-Json -Depth 12 -Compress)"
+
+$r = Call POST '/api/push/plate' '{"AlarmInfoPlate":{"channel":"1","deviceName":"TS-TIMEVAL","ipaddr":"172.16.16.13","result":{"PlateResult":{"license":"鲁B12348","timeStamp":{"Timeval":{"decday":21,"dechour":9,"decmin":30,"decmon":12,"decsec":0,"decyear":2026,"sec":1797816600,"usec":687772}}}}}}'
+$timevalEvent = @((GetData '/api/events?type=plate&device=TS-TIMEVAL&limit=20').data.items) | Select-Object -First 1
+Check ($r.Status -eq 200 -and $null -ne $timevalEvent -and $timevalEvent.payload.AlarmInfoPlate.result.PlateResult.timeStamp -eq 1797816600687L) 'protocol Timeval timeStamp normalized to milliseconds' "$($r.Text) $($timevalEvent | ConvertTo-Json -Depth 12 -Compress)"
+
+$r = Call POST '/api/push/plate' '{"AlarmInfoPlate":{"channel":"1","deviceName":"TS-BAD","result":{"PlateResult":{"license":"鲁B00000","timeStamp":"not-a-time"}}}}'
+Check ($r.Status -eq 400 -and $r.Json.code -eq 400) 'invalid timeStamp returns 400 JSON' $r.Text
+
 # ---------- channel 1 plate drains voice command ----------
 $r = Call POST '/api/push/plate' @{ alarmInfoPlate=@{ channel='1'; deviceName='CAM-A'; result=@{ plateResult=@{ license='粤B11111'; plateid='PLT-CH1'; isoffline=0 } } } }
 $inner = $r.Json.Response_AlarmInfoPlate
@@ -235,6 +273,7 @@ Check ($allLog -match '收到车牌识别推送' -and $allLog -match 'PLT-202612
 Check ($allLog -match 'HTTP POST /api/push/plate' -and $allLog -match '200') 'log file contains request logging' ''
 Check ($allLog -notmatch 'Pa55-Comet-Secret-9871' -and $allLog -notmatch [regex]::Escape($imgBig) -and $allLog -notmatch 'broker-secret' -and $allLog -notmatch 'oss-secret-key') 'log file contains no password/image/secret' 'secret sentinel leaked'
 Check ($allLog -notmatch [regex]::Escape($rawSecret)) 'raw JSON log masks password fields' 'raw JSON password leaked'
+Check ($allLog -match '设备原始 JSON path=/api/push/plate.*TEST-CAM-01.*"timeStamp":"2026-12-21 09:30:00"') 'raw JSON log keeps the original timeStamp string' ''
 $rawPlateLine = $allLog -split "`r?`n" | Where-Object { $_ -match '设备原始 JSON path=/api/push/plate' -and $_ -match 'PLT-20261221-0001' } | Select-Object -First 1
 $rawPlate = $null
 if ($rawPlateLine -and $rawPlateLine -match ' body=(\{.*\})$') { try { $rawPlate = $Matches[1] | ConvertFrom-Json } catch {} }

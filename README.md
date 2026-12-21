@@ -74,6 +74,17 @@ dotnet publish .\PlateRecognition.Api\PlateRecognition.Api.csproj -c Release -o 
 
 `ProtocolAck` 为 `{"code":0,"msg":"ok"}`。协议校验错误统一返回 JSON：`{"code":400,"message":"...","errors":{...},"traceId":"..."}`；未处理异常返回 500 与 `traceId`，不向设备暴露内部堆栈。
 
+**车牌识别时间戳：**`AlarmInfoPlate.Result.PlateResult.timeStamp` 接受四种输入，并在事件存储与查询接口中统一成 **13 位 Unix 毫秒整数**：
+
+| 输入形态 | 示例 | 规范化结果 |
+|---|---|---|
+| 协议 `Timeval` 对象 | `{"Timeval":{"sec":1797816600,"usec":687772}}` | `1797816600687` |
+| Unix 毫秒整数 | `1797816600123` | `1797816600123` |
+| Unix 秒整数（小于 `100000000000`） | `1797816600` | `1797816600000` |
+| 日期时间字符串 | `"2026-12-21 09:30:00"` | `1797816600000` |
+
+无时区的日期时间按东八区（UTC+08:00）解释；带 `Z` 或 `+08:00` 的 ISO 8601 字符串按自带时区换算。非整数、负值、无法解析的字符串或缺少 `sec` 的 `Timeval` 返回 400。`GET /api/logs` 中的 `设备原始 JSON` 行保留设备实际发送的原始写法，不转换时间戳格式。
+
 ### 3.2 命令入队（协议 3.7）
 
 所有命令接口接收 JSON，成功返回 `ApiResult<CommandEnqueueResponse>`，其中 `data.id` 为队列命令 ID，响应消息为“已入队，等待设备下一次应答取走”。
@@ -151,10 +162,11 @@ dotnet publish .\PlateRecognition.Api\PlateRecognition.Api.csproj -c Release -o 
 | [CommandBuilder.cs](PlateRecognition.Api/Services/CommandBuilder.cs) | camelCase 管理请求到协议 JSON 的转换与参数校验。 |
 | [DeviceCommandQueue.cs](PlateRecognition.Api/Services/DeviceCommandQueue.cs) / [CommandModels.cs](PlateRecognition.Api/Models/CommandModels.cs) | 线程安全命令队列与目标匹配、下发。 |
 | [DeviceEventStore.cs](PlateRecognition.Api/Services/DeviceEventStore.cs) / [ProtocolModels.cs](PlateRecognition.Api/Models/ProtocolModels.cs) | 设备快照、事件/回执缓冲与设备协议 DTO。 |
+| [FlexibleTimeStampConverter.cs](PlateRecognition.Api/Models/FlexibleTimeStampConverter.cs) | `timeStamp` 多格式解析，事件输出统一为 Unix 毫秒。 |
 | [PlateLogging.cs](PlateRecognition.Api/Services/PlateLogging.cs) / [FileLogStore.cs](PlateRecognition.Api/Services/FileLogStore.cs) | Serilog 配置及磁盘日志检索。 |
 | [RawJsonLoggingMiddleware.cs](PlateRecognition.Api/Services/RawJsonLoggingMiddleware.cs) | 捕获 `/api/push/*` 的 JSON 原文，脱敏后写入控制台与日志文件。 |
 | [ProtocolOptions.cs](PlateRecognition.Api/Options/ProtocolOptions.cs) | 运行时选项。 |
-| [tests/smoke.ps1](tests/smoke.ps1) | PowerShell 7 端到端冒烟测试，覆盖 119 项断言。 |
+| [tests/smoke.ps1](tests/smoke.ps1) | PowerShell 7 端到端冒烟测试，覆盖 126 项断言。 |
 
 协议原文提取文本保存在 [docs/protocol-raw.txt](docs/protocol-raw.txt)，字段实现以原始 PDF 为准。
 
@@ -172,4 +184,4 @@ curl.exe -s "http://localhost:5003/api/logs/tail?lines=5"
 pwsh -NoProfile -File .\tests\smoke.ps1
 ```
 
-测试覆盖全部 19 类命令的协议载荷、参数校验、在线/离线车牌应答、通道定向、三种 comet 触发、multipart 表单、全部设备推送、事件/凭据脱敏、原始 JSON 日志结构/参数保留与日志检索、异常状态码；结束时输出 `PASS=119 FAIL=0`。
+测试覆盖全部 19 类命令的协议载荷、参数校验、在线/离线车牌应答、通道定向、三种 comet 触发、multipart 表单、全部设备推送、时间戳多格式解析与规范化、事件/凭据脱敏、原始 JSON 日志结构/参数保留与日志检索、异常状态码；结束时输出 `PASS=126 FAIL=0`。

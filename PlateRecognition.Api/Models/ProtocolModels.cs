@@ -160,10 +160,19 @@ public sealed class CarBrand
     public int? Type { get; set; }
 }
 
+/// <summary>
+/// 识别时间。读取时兼容协议 Timeval 对象、Unix 秒/毫秒和日期时间字符串；
+/// 写入事件时统一为 UTC Unix 毫秒（13 位整数）。
+/// </summary>
+[JsonConverter(typeof(FlexibleTimeStampConverter))]
 public sealed class TimeStampEnvelope
 {
     [JsonPropertyName("Timeval")]
     public Timeval? Timeval { get; set; }
+
+    /// <summary>规范化后的 Unix 毫秒时间戳，由转换器读取时写入。</summary>
+    [JsonIgnore]
+    public long? UnixMilliseconds { get; set; }
 }
 
 [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]

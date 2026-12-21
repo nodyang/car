@@ -25,7 +25,8 @@ Content-Type: application/json
         "plateid": "PLT-20261221-0001",
         "isoffline": 0,
         "type": 1,
-        "Confidence": 95.5
+        "Confidence": 95.5,
+        "timeStamp": 1797816600000
       }
     }
   }
