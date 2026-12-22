@@ -28,4 +28,10 @@ public sealed class ProtocolOptions
     /// 密码类字段替换为 ***，图片 base64 替换为长度占位符。
     /// </summary>
     public bool LogRawJson { get; set; } = true;
+
+    /// <summary>
+    /// 是否将 /api/push/plate 收到的原始请求体不做脱敏、不做截断直接写入控制台与日志文件，
+    /// 用于排查设备实际上报的数据。默认开启，排查完可置为 false 关闭。
+    /// </summary>
+    public bool LogRawRequestBody { get; set; } = true;
 }

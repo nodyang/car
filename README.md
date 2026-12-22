@@ -148,6 +148,7 @@ dotnet publish .\PlateRecognition.Api\PlateRecognition.Api.csproj -c Release -o 
   ```
 
   日志保留实际收到的 JSON 结构、键名大小写、对象/数组层级与普通参数值，数值与字符串类型不转换；单行输出，控制台与文件同时可见。`pass_wd`、`passwd`、`password`、`pwd`（大小写不敏感，任意嵌套深度）的值替换为 `***`；`imagefile`、`imagefragmentfile`、`binimagefile` 的值替换为 `<base64 omitted: N chars>`，保留键名与长度线索。非法 JSON 输出 `<invalid JSON: 错误; totalChars=N>` 和最多 4096 字符的原文前缀。
+- `/api/push/plate` 另外原样输出收到的请求体（不脱敏、不省略 base64、不限长度，控制台和日志文件均有），行首为 `收到 /api/push/plate 原始请求体`，带 `contentType`、`chars`、`remote` 与 `body=`，用于排查设备实际上报的数据。由 `Protocol:LogRawRequestBody` 控制，默认 `true`；排查完改为 `false` 可关闭（脱敏版 `设备原始 JSON` 行不受影响）。
 - 表单心跳、comet 与表单字段仍记录摘要；命令管理接口请求体、`pass_wd`、MQTT/OSS 凭据不以原文写入日志。
 - 事件副本对 `imagefile` / `imagefragmentfile` / `binimagefile`（大小写不敏感）递归删除 base64 内容，保留 `*_Len` 等元数据；抓拍图片事件同样脱敏；心跳事件不保存密码字段。设备应答仍按协议携带原始图像/命令数据。
 

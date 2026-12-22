@@ -44,7 +44,10 @@ public sealed class RawJsonLoggingMiddleware
 
     public async Task InvokeAsync(HttpContext context)
     {
-        if (!ShouldLog(context.Request))
+        var isPlate = IsPlateRequest(context.Request);
+        var logRawBody = isPlate && _options.LogRawRequestBody;
+        var logSanitized = ShouldLog(context.Request);
+        if (!logRawBody && !logSanitized)
         {
             await _next(context);
             return;
@@ -63,6 +66,23 @@ public sealed class RawJsonLoggingMiddleware
         }
         context.Request.Body.Position = 0;
 
+        if (logRawBody)
+        {
+            // 排查设备上报数据：原样输出请求体，不脱敏、不省略 base64、不做长短限制。
+            _logger.LogInformation(
+                "收到 /api/push/plate 原始请求体 contentType={ContentType} chars={CharCount} remote={RemoteAddress} body={RawBody}",
+                context.Request.ContentType ?? string.Empty,
+                body.Length,
+                context.Connection.RemoteIpAddress?.ToString() ?? string.Empty,
+                body);
+        }
+
+        if (!logSanitized)
+        {
+            await _next(context);
+            return;
+        }
+
         _logger.LogInformation(
             "设备原始 JSON path={Path} remote={RemoteAddress} body={RawJson}",
             context.Request.Path.Value,
@@ -71,6 +91,11 @@ public sealed class RawJsonLoggingMiddleware
 
         await _next(context);
     }
+
+    private static bool IsPlateRequest(HttpRequest request)
+        => HttpMethods.IsPost(request.Method)
+           && request.Path.Value is { } path
+           && string.Equals(path.TrimEnd('/'), "/api/push/plate", StringComparison.OrdinalIgnoreCase);
 
     private bool ShouldLog(HttpRequest request)
     {
